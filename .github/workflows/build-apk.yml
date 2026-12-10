@@ -45,6 +45,35 @@ jobs:
           cp /tmp/custom_android/java/com/hamza/mafia/*.java android/app/src/main/java/com/hamza/mafia/
           cp /tmp/custom_android/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
 
+          if [ -f "app_icon.png" ]; then
+            pip install -q pillow
+            python3 - << 'ICONEOF'
+          import os
+          from PIL import Image, ImageDraw
+          res_dir = "android/app/src/main/res"
+          densities = {"mipmap-mdpi": (48, 108), "mipmap-hdpi": (72, 162), "mipmap-xhdpi": (96, 216), "mipmap-xxhdpi": (144, 324), "mipmap-xxxhdpi": (192, 432)}
+          with Image.open("app_icon.png") as im:
+              im = im.convert("RGBA")
+              for folder, (lsz, fsz) in densities.items():
+                  d = os.path.join(res_dir, folder)
+                  os.makedirs(d, exist_ok=True)
+                  sq = im.resize((lsz, lsz), Image.Resampling.LANCZOS)
+                  sq.save(os.path.join(d, "ic_launcher.png"), "PNG")
+                  mask = Image.new("L", (lsz, lsz), 0)
+                  ImageDraw.Draw(mask).ellipse((0, 0, lsz, lsz), fill=255)
+                  rnd = Image.new("RGBA", (lsz, lsz), (0, 0, 0, 0))
+                  rnd.paste(sq, (0, 0), mask)
+                  rnd.save(os.path.join(d, "ic_launcher_round.png"), "PNG")
+                  fg = Image.new("RGBA", (fsz, fsz), (0, 0, 0, 0))
+                  isz = int(fsz * 0.68)
+                  inner = im.resize((isz, isz), Image.Resampling.LANCZOS)
+                  fg.paste(inner, ((fsz - isz)//2, (fsz - isz)//2), inner)
+                  fg.save(os.path.join(d, "ic_launcher_foreground.png"), "PNG")
+          os.makedirs(os.path.join(res_dir, "values"), exist_ok=True)
+          open(os.path.join(res_dir, "values/ic_launcher_background.xml"), "w").write('<?xml version="1.0" encoding="utf-8"?><resources><color name="ic_launcher_background">#14090C</color></resources>')
+          ICONEOF
+          fi
+
           python3 - << 'PYEOF'
           p = "android/app/build.gradle"
           s = open(p).read()
@@ -66,4 +95,3 @@ jobs:
         with:
           name: HAMZA-MAFIA-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
-          
