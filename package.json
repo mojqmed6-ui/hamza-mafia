@@ -1,0 +1,16 @@
+{
+  "name": "hamza-mafia",
+  "version": "1.0.0",
+  "description": "HAMZA MAFIA - Offline Local Wi-Fi & Single-Device Social Deduction Game",
+  "scripts": {
+    "sync": "npx cap sync android",
+    "open": "npx cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/core": "^6.1.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.2"
+  }
+}
