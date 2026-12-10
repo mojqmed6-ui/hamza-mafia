@@ -27,8 +27,12 @@ jobs:
       - name: Install npm dependencies
         run: npm install
 
-      - name: Prepare Capacitor Android project
+      - name: Prepare fresh Capacitor Android project
         run: |
+          if [ -f "index.html" ]; then
+            cp -f index.html www/index.html
+          fi
+
           mkdir -p /tmp/custom_android/java/com/hamza/mafia
           cp android/app/src/main/java/com/hamza/mafia/MainActivity.java /tmp/custom_android/java/com/hamza/mafia/
           cp android/app/src/main/java/com/hamza/mafia/WifiServerPlugin.java /tmp/custom_android/java/com/hamza/mafia/
@@ -41,13 +45,13 @@ jobs:
           cp /tmp/custom_android/java/com/hamza/mafia/*.java android/app/src/main/java/com/hamza/mafia/
           cp /tmp/custom_android/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
 
-          python3 -c '
+          python3 - << 'PYEOF'
           p = "android/app/build.gradle"
           s = open(p).read()
           if "Java-WebSocket" not in s:
-              s = s.replace("dependencies {", "dependencies {\n    implementation \"org.java-websocket:Java-WebSocket:1.5.6\"", 1)
+              s = s.replace("dependencies {", "dependencies {\n    implementation 'org.java-websocket:Java-WebSocket:1.5.6'")
               open(p, "w").write(s)
-          '
+          PYEOF
 
           npx cap sync android
 
