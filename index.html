@@ -2537,6 +2537,7 @@
               <div class="flex items-center gap-2">
                 <span id="day-timer" class="px-3 py-1.5 rounded-xl bg-noir-950 border border-gold-500/40 font-black text-gold-300 text-base">${formatTime(g.timeLeft)}</span>
                 <button id="btn-toggle-timer" type="button" class="px-2.5 py-1.5 rounded-xl bg-noir-800 text-xs font-bold text-zinc-300 border border-zinc-700">${g.timerPaused ? 'استئناف' : 'إيقاف'}</button>
+                <button id="btn-extend-timer" type="button" class="px-2.5 py-1.5 rounded-xl bg-noir-800 text-xs font-bold text-gold-300 border border-gold-500/40">+30ث</button>
               </div>
             ` : ''}
           </div>
@@ -2615,6 +2616,13 @@
         }
       }, 1000);
 
+      if (document.getElementById('btn-extend-timer')) {
+        document.getElementById('btn-extend-timer').addEventListener('click', () => {
+          g.timeLeft += 30;
+          const el = document.getElementById('day-timer');
+          if (el) el.textContent = formatTime(g.timeLeft);
+        });
+      }
       document.getElementById('btn-toggle-timer').addEventListener('click', () => {
         g.timerPaused = !g.timerPaused;
         document.getElementById('btn-toggle-timer').textContent = g.timerPaused ? 'استئناف' : 'إيقاف';
@@ -2983,6 +2991,12 @@
       } else if (msg.type === 'INFORMANT_CLUE') {
         if (this.clientGame) this.clientGame.informantClue = msg.text;
         render();
+      } else if (msg.type === 'DAY_TICK') {
+        if (this.clientGame && this.clientGame.phase === 'day') {
+          this.clientGame.timeLeft = msg.timeLeft;
+          const el = document.getElementById('wifi-day-timer');
+          if (el) el.textContent = formatTime(msg.timeLeft);
+        }
       } else if (msg.type === 'DAY_CHAT') {
         if (this.clientGame) {
           this.clientGame.chat.push({ sender: msg.sender, avatar: msg.avatar, text: msg.text });
@@ -3006,6 +3020,8 @@
         players: hs.players.map(p => ({ id: p.id, name: p.name, avatarId: p.avatarId, alive: p.alive })),
         activeDeckCounts: hs.activeDeckCounts || {},
         revealReadyCount: hs.revealReady ? hs.revealReady.size : 0,
+        discussionSeconds: hs.discussionSeconds,
+        timeLeft: hs.timeLeft || 0,
         announcements: hs.announcements || [],
         chat: hs.chat || [],
         mafiaChat: [],
@@ -3092,13 +3108,49 @@
       if (winner) {
         hs.winner = winner;
         hs.phase = 'gameover';
+        this.send({ type: 'PHASE_SYNC', state: this.publicState() });
       } else {
         hs.phase = 'day';
+        hs.timeLeft = hs.discussionSeconds;
+        this.send({ type: 'PHASE_SYNC', state: this.publicState() });
+        this.hostStartDayTimer();
       }
-      this.send({ type: 'PHASE_SYNC', state: this.publicState() });
+    },
+
+    hostStartDayTimer() {
+      const hs = this.hostState;
+      if (this.hostDayInterval) clearInterval(this.hostDayInterval);
+      if (!hs.discussionSeconds || hs.discussionSeconds <= 0) return;
+      this.hostDayInterval = setInterval(() => {
+        if (hs.phase !== 'day') {
+          clearInterval(this.hostDayInterval);
+          this.hostDayInterval = null;
+          return;
+        }
+        if (hs.timeLeft > 0) {
+          hs.timeLeft--;
+          this.send({ type: 'DAY_TICK', timeLeft: hs.timeLeft });
+        }
+        if (hs.timeLeft <= 0) {
+          clearInterval(this.hostDayInterval);
+          this.hostDayInterval = null;
+          this.hostStartVote();
+        }
+      }, 1000);
+    },
+
+    hostExtendDiscussion(extraSec) {
+      const hs = this.hostState;
+      if (hs.phase !== 'day') return;
+      hs.timeLeft = (hs.timeLeft || 0) + (extraSec || 30);
+      this.send({ type: 'DAY_TICK', timeLeft: hs.timeLeft });
     },
 
     hostStartVote() {
+      if (this.hostDayInterval) {
+        clearInterval(this.hostDayInterval);
+        this.hostDayInterval = null;
+      }
       const hs = this.hostState;
       hs.phase = 'vote';
       hs.votes = {};
@@ -3290,20 +3342,31 @@
         app.innerHTML = `
           <div class="fade-in space-y-4">
             <div class="glass-card rounded-3xl p-5 border-gold-500/40">
-              <h2 class="text-xl font-black text-gold-400 mb-2">☀️ النهار — الجولة ${cg.round}</h2>
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <div>
+                  <h2 class="text-xl font-black text-gold-400">☀️ وقت المناقشة — الجولة ${cg.round}</h2>
+                  <p class="text-[11px] text-zinc-400">تناقشوا الآن لكشف المافيا قبل بدء التصويت</p>
+                </div>
+                ${cg.discussionSeconds > 0 ? `
+                  <div class="flex items-center gap-1.5">
+                    <span id="wifi-day-timer" class="px-3 py-1.5 rounded-xl bg-noir-950 border border-gold-500/50 font-black text-gold-300 text-base">${formatTime(cg.timeLeft || 0)}</span>
+                    ${WifiNet.isHost ? `<button id="btn-wifi-extend-time" type="button" class="px-2.5 py-1.5 rounded-xl bg-noir-800 border border-zinc-700 text-xs font-bold text-zinc-200">+30ث</button>` : ''}
+                  </div>
+                ` : `<span class="px-3 py-1 rounded-xl bg-noir-900 border border-zinc-700 text-xs font-bold text-zinc-300">نقاش مفتوح</span>`}
+              </div>
               ${cg.announcements.map(a => `<div class="p-2.5 rounded-xl bg-noir-950 border border-crimson-700/40 text-xs font-bold mb-1.5">${a}</div>`).join('')}
             </div>
             <div class="glass-card rounded-2xl p-4">
-              <div class="text-xs font-bold text-gold-400 mb-2">محادثة الغرفة</div>
+              <div class="text-xs font-bold text-gold-400 mb-2">💬 محادثة المناقشة</div>
               <div id="wifi-chat-box" class="h-44 overflow-y-auto space-y-2 mb-3"></div>
               ${me.alive ? `
                 <div class="flex gap-2">
-                  <input id="inp-wifi-chat" type="text" placeholder="اكتب رسالتك..." class="flex-1 px-3 py-2 rounded-xl bg-noir-900 border border-zinc-700 text-xs text-white" />
+                  <input id="inp-wifi-chat" type="text" placeholder="اكتب اتهامك أو دفاعك..." class="flex-1 px-3 py-2 rounded-xl bg-noir-900 border border-zinc-700 text-xs text-white" />
                   <button id="btn-wifi-chat-send" type="button" class="px-4 py-2 rounded-xl bg-gold-500 text-noir-950 font-black text-xs">إرسال</button>
                 </div>
               ` : `<div class="text-center text-xs text-crimson-400 font-bold">تم إقصاؤك — لا يمكنك إرسال رسائل للأحياء.</div>`}
             </div>
-            ${WifiNet.isHost ? `<button id="btn-host-start-vote" type="button" class="w-full py-3.5 rounded-2xl bg-crimson-700 text-white font-black text-sm">بدء التصويت (المضيف) 🗳️</button>` : ''}
+            ${WifiNet.isHost ? `<button id="btn-host-start-vote" type="button" class="w-full py-3.5 rounded-2xl bg-crimson-700 text-white font-black text-sm">إنهاء المناقشة وبدء التصويت الآن 🗳️</button>` : `<div class="text-center text-xs text-zinc-400 font-bold py-2">سيبدأ التصويت عند انتهاء وقت المناقشة...</div>`}
           </div>
         `;
         renderAIChatMessages(document.getElementById('wifi-chat-box'), cg.chat);
@@ -3314,6 +3377,9 @@
             WifiNet.send({ type: 'CHAT_MSG', playerId: WifiNet.myId, channel: 'day', text: inp.value.trim() });
             inp.value = '';
           });
+        }
+        if (document.getElementById('btn-wifi-extend-time')) {
+          document.getElementById('btn-wifi-extend-time').addEventListener('click', () => WifiNet.hostExtendDiscussion(30));
         }
         if (document.getElementById('btn-host-start-vote')) {
           document.getElementById('btn-host-start-vote').addEventListener('click', () => WifiNet.hostStartVote());
@@ -3385,6 +3451,16 @@
           </div>
           ${WifiNet.isHost ? `
             ${renderRoleDeckSelector(WifiNet.hostState.enabledRoles, Math.max(3, WifiNet.lobbyPlayers.length), 'wifi')}
+            <div class="glass-card rounded-2xl p-4">
+              <label class="block text-xs font-bold text-gold-400 mb-2">⏱️ وقت المناقشة في النهار</label>
+              <select id="sel-wifi-timer" class="w-full px-3 py-2.5 rounded-xl bg-noir-900 border border-zinc-700 text-sm text-white">
+                <option value="60" ${WifiNet.hostState.discussionSeconds === 60 ? 'selected' : ''}>دقيقة واحدة (60 ثانية)</option>
+                <option value="120" ${WifiNet.hostState.discussionSeconds === 120 ? 'selected' : ''}>دقيقتان (120 ثانية)</option>
+                <option value="180" ${WifiNet.hostState.discussionSeconds === 180 ? 'selected' : ''}>3 دقائق (180 ثانية)</option>
+                <option value="300" ${WifiNet.hostState.discussionSeconds === 300 ? 'selected' : ''}>5 دقائق (300 ثانية)</option>
+                <option value="0" ${WifiNet.hostState.discussionSeconds === 0 ? 'selected' : ''}>مفتوح (بدون مؤقت)</option>
+              </select>
+            </div>
             <button id="btn-wifi-host-start" type="button" class="w-full py-4 rounded-2xl bg-gradient-to-l from-crimson-700 to-crimson-600 text-white font-black text-base">
               بدء المباراة وتوزيع البطائق (${WifiNet.lobbyPlayers.length} لاعبين)
             </button>
@@ -3423,6 +3499,11 @@
           renderWifiLobby(app);
         });
       });
+      if (document.getElementById('sel-wifi-timer')) {
+        document.getElementById('sel-wifi-timer').addEventListener('change', (e) => {
+          WifiNet.hostState.discussionSeconds = Number(e.target.value);
+        });
+      }
       if (document.getElementById('btn-wifi-host-start')) {
         document.getElementById('btn-wifi-host-start').addEventListener('click', () => WifiNet.hostStartMatch());
       }
