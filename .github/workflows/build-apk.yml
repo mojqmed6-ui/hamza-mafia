@@ -45,6 +45,14 @@ jobs:
           cp /tmp/custom_android/java/com/hamza/mafia/*.java android/app/src/main/java/com/hamza/mafia/
           cp /tmp/custom_android/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
 
+          python3 - << 'MANEOF'
+          mp = "android/app/src/main/AndroidManifest.xml"
+          ms = open(mp).read()
+          if "android:icon=" not in ms:
+              ms = ms.replace("<application", '<application android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"', 1)
+              open(mp, "w").write(ms)
+          MANEOF
+
           if [ -f "app_icon.png" ]; then
             rm -rf android/app/src/main/res/mipmap-anydpi-v26 android/app/src/main/res/drawable*/ic_launcher*
             pip install -q pillow
@@ -101,4 +109,3 @@ jobs:
         with:
           name: HAMZA-MAFIA-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
-          
